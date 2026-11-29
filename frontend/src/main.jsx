@@ -81,6 +81,7 @@ function App() {
   const [active, setActive] = useState(0);
   const [explanation, setExplanation] = useState("");
   const [notice, setNotice] = useState("");
+  const [extractedText, setExtractedText] = useState("");
   const [loading, setLoading] = useState(false);
   const [review, setReview] = useState(false);
   const [listening, setListening] = useState(false);
@@ -90,34 +91,88 @@ function App() {
 
   function reset() {
     setFile(null); setFields(SAMPLE_FIELDS); setAnswers({}); setActive(0);
-    setExplanation(""); setNotice(""); setReview(false); setMode("assisted");
+    setExplanation(""); setNotice(""); setExtractedText(""); setReview(false); setMode("assisted");
   }
 
   async function handleFile(selected) {
     if (!selected) return;
+
+    const allowedTypes = [
+      "application/pdf",
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+    ];
+    const extension = selected.name.split(".").pop()?.toLowerCase();
+    const allowedExtensions = ["pdf", "png", "jpg", "jpeg", "webp"];
+
     if (selected.size > 12 * 1024 * 1024) {
-      setNotice("Please choose a file smaller than 12 MB."); return;
+      setNotice("Please choose a file smaller than 12 MB.");
+      return;
     }
-    setFile(selected); setNotice(""); setExplanation(""); setReview(false);
-    if (selected.type === "application/pdf") {
-      setLoading(true);
-      try {
-        const data = new FormData(); data.append("file", selected);
-        const response = await fetch(`${API}/api/forms/extract`, { method: "POST", body: data });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.detail || "Could not read this file.");
-        if (result.fields?.length) {
-          setFields(result.fields);
-          setAnswers(Object.fromEntries(result.fields.map((field) => [field, ""])));
-          setNotice("Text extracted where possible. Please verify fields against your original form.");
-        } else {
-          setNotice("PDF uploaded, but no clear fields were detected. You can still try the sample workflow.");
-        }
-      } catch {
-        setNotice("File selected. The API is unavailable; use the sample workflow or start the app with Docker.");
-      } finally { setLoading(false); }
-    } else {
-      setNotice("Photo selected. Image OCR is not enabled in this prototype yet; use the sample workflow to explore the experience.");
+
+    if (
+      !allowedTypes.includes(selected.type) &&
+      !allowedExtensions.includes(extension)
+    ) {
+      setNotice("Please upload a PDF, PNG, JPG, JPEG, or WebP file.");
+      return;
+    }
+
+    setFile(selected);
+    setNotice("");
+    setExplanation("");
+    setExtractedText("");
+    setReview(false);
+    setLoading(true);
+
+    try {
+      const data = new FormData();
+      data.append("file", selected);
+
+      const response = await fetch(`${API}/api/forms/extract`, {
+        method: "POST",
+        body: data,
+      });
+
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          result.detail || `Could not read this file (HTTP ${response.status}).`
+        );
+      }
+
+      const text = result.text || "";
+      const detectedFields = Array.isArray(result.fields)
+        ? result.fields
+        : [];
+
+      setExtractedText(text);
+
+      if (detectedFields.length > 0) {
+        setFields(detectedFields);
+        setAnswers(Object.fromEntries(detectedFields.map((field) => [field, ""])));
+        setActive(0);
+        setNotice(
+          `OCR completed. Detected ${detectedFields.length} likely field(s). Please verify them against the original form.`
+        );
+      } else if (text.trim()) {
+        setNotice(
+          "Text was extracted, but no likely form fields were detected. You can still review the extracted text or use the sample workflow."
+        );
+      } else {
+        setNotice(
+          "The file was processed, but no readable text was found. Try a clearer scan or photo."
+        );
+      }
+    } catch (error) {
+      setNotice(
+        error.message ||
+          "Could not connect to the Mitra AI API. Make sure Docker is running and the backend is available."
+      );
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -242,6 +297,12 @@ function App() {
           <div className="upload-footer"><span><ShieldCheck size={14}/>{t.privacy}</span><button className="text-button" onClick={() => { setFile(null); setFields(SAMPLE_FIELDS); setAnswers({}); setNotice("Sample form loaded. Explore the flow without uploading personal documents."); }}>{t.demo}</button></div>
           {loading && <div className="notice"><span className="spinner"></span>Working on your form…</div>}
           {notice && <div className="notice"><CircleHelp size={16}/><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Dismiss"><X size={15}/></button></div>}
+          {extractedText && (
+            <details className="extracted-text">
+              <summary>View extracted text</summary>
+              <pre>{extractedText}</pre>
+            </details>
+          )}
         </section>
 
         <section className="workspace mode-workspace">
