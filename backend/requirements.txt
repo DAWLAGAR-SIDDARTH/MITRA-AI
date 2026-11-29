@@ -2,3 +2,8 @@ fastapi==0.115.12
 uvicorn[standard]==0.34.0
 python-multipart==0.0.20
 pymupdf==1.25.3
+fastapi
+uvicorn[standard]
+python-multipart
+PyMuPDF
+google-genaipython-dotenv
